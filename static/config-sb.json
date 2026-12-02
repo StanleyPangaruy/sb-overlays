@@ -1,7 +1,7 @@
 {
   "$comment": "SB session style (?theme=sb). Anything left out here is taken from config.json.",
-  "liveLabel": "66th Regular Session",
-  "title": "2 December 2026 | Sangguniang Bayan ng Lopez, Quezon",
+  "liveLabel": "67th Regular Session",
+  "title": "9 December 2026 | Sangguniang Bayan ng Lopez, Quezon",
   "colors": {
     "bar": "#0c2d6b",
     "ticker": "#d7141a",
