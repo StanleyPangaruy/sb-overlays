@@ -9,6 +9,13 @@
   const STATIC = document.body.dataset.mode === 'static';
 
   const root = document.documentElement;
+
+  // Scale the fixed 1920x1080 canvas to fit whatever window it's shown in.
+  function fitStage() {
+    root.style.setProperty('--fit', Math.min(innerWidth / 1920, innerHeight / 1080) || 1);
+  }
+  fitStage();
+  addEventListener('resize', fitStage);
   const lt = $('lt');
   let state = null;
 
@@ -219,8 +226,7 @@
     spTitle.textContent = title;
     // Keep clear of the social strip on the right when it's showing.
     const social = $('social');
-    const r = social.getBoundingClientRect();
-    const socialLeft = r.width > 0 ? r.left : 1920;
+    const socialLeft = social.offsetWidth > 0 ? social.offsetLeft : 1920;
     const maxW = Math.min(socialLeft, 1920) - 182 - 28;
     fitLine(spName, 40, 26, maxW);
     fitLine(spTitle, 24, 16, maxW);
