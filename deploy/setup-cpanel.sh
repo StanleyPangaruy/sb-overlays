@@ -63,10 +63,16 @@ for candidate in "$(command -v node 2>/dev/null || true)" /opt/cpanel/ea-nodejs2
   if [ -n "$candidate" ] && [ -x "$candidate" ] && node_ok "$candidate"; then NODE="$candidate"; break; fi
 done
 if [ -z "$NODE" ]; then
-  echo "Installing Node.js 22 from AlmaLinux's own packages (nothing else is upgraded)."
   dnf module reset -y -q nodejs >/dev/null 2>&1 || true
-  dnf module enable -y -q nodejs:22 >/dev/null 2>&1 || dnf module enable -y -q nodejs:20 >/dev/null
-  dnf install -y -q nodejs npm >/dev/null
+  if dnf -q repolist --enabled 2>/dev/null | grep -qi '^nodesource-nodejs'; then
+    # This server already has the NodeSource repository; its nodejs package includes npm.
+    echo "Installing Node.js from the NodeSource repository already set up here (nothing else is upgraded)."
+    dnf install -y -q nodejs >/dev/null
+  else
+    echo "Installing Node.js 22 from AlmaLinux's own packages (nothing else is upgraded)."
+    dnf module enable -y -q nodejs:22 >/dev/null 2>&1 || dnf module enable -y -q nodejs:20 >/dev/null
+    dnf install -y -q nodejs npm >/dev/null
+  fi
   NODE="$(command -v node)"
   node_ok "$NODE" || fail "Node.js $("$NODE" -v) is too old; 20.12 or newer is needed."
 fi
