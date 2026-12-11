@@ -371,6 +371,8 @@ wss.on('connection', (ws, req) => {
   const connStyle = toStyle(new URL(req.url, 'http://localhost').searchParams.get('style'));
   // OBS overlays connect without a login and only receive. Changes need a logged-in panel on this site.
   const canWrite = auth.canWrite(req);
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
   for (const st of STYLES) ws.send(stateMsg(st));
   ws.on('message', (raw) => {
     try {
@@ -384,6 +386,17 @@ wss.on('connection', (ws, req) => {
   });
 });
 
+// Heartbeat: a ping every 25 s keeps idle connections open through proxies (Cloudflare closes
+// silent ones after ~100 s) and drops clients that stopped answering.
+const heartbeat = setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.isAlive) { ws.terminate(); continue; }
+    ws.isAlive = false;
+    ws.ping();
+  }
+}, 25_000);
+wss.on('close', () => clearInterval(heartbeat));
+
 await loadState();
 server.on('error', (err) => {
   if (err.code === 'EADDRINUSE') {
@@ -394,7 +407,10 @@ server.on('error', (err) => {
   throw err;
 });
 wss.on('error', () => {}); // listen errors are handled on `server` above
-server.listen(PORT, '0.0.0.0', () => {
+// HOST=127.0.0.1 on the VPS, so only Apache on the same server can reach it. Locally the default
+// 0.0.0.0 lets other devices on the network open the control panel.
+const HOST = process.env.HOST || '0.0.0.0';
+server.listen(PORT, HOST, () => {
   const lan = Object.values(os.networkInterfaces())
     .flat()
     .filter((i) => i && i.family === 'IPv4' && !i.internal)
@@ -403,7 +419,7 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`  Overlay (OBS Browser Source, 1920x1080):  http://localhost:${PORT}/overlay`);
   console.log(`  SB session overlay:                       http://localhost:${PORT}/overlay?theme=sb`);
   console.log(`  Control panel:                            http://localhost:${PORT}/control`);
-  for (const ip of lan) console.log(`  Control from another device:              http://${ip}:${PORT}/control`);
+  if (HOST === '0.0.0.0') for (const ip of lan) console.log(`  Control from another device:              http://${ip}:${PORT}/control`);
   console.log(`  Control panel password:                   ${auth.enabled ? 'on' : 'off (set CONTROL_PASSWORD to turn it on)'}`);
   console.log(`  AI ticker rewrite (Claude Haiku):         ${aiConfigured() ? 'on' : 'off (set ANTHROPIC_API_KEY to turn it on)'}`);
   console.log('');

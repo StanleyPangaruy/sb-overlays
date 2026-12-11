@@ -98,48 +98,105 @@ The Facebook card in the panel has a **Rewrite with AI** button. It takes the po
 
 You check the result: untick, edit or reorder lines, press **Use these lines**, then **Apply**. Nothing goes on air until you apply.
 
-Setup: create an API key at <https://console.anthropic.com> (API keys), and set `ANTHROPIC_API_KEY` in `.env` (or in cPanel on the VPS), then restart. A run of about 10 posts costs a fraction of a US cent. Set a monthly spend limit in the Console to be safe. Without a key the button is hidden.
+Setup: create an API key at <https://console.anthropic.com> (API keys), and set `ANTHROPIC_API_KEY` in `.env` (on the VPS: `/etc/lgu-overlays/env`), then restart. A run of about 10 posts costs a fraction of a US cent. Set a monthly spend limit in the Console to be safe. Without a key the button is hidden.
 
 ## Hosting on the VPS (overlay.livelopez.gov.ph)
 
-The full server (control panel, live updates, Facebook, AI) can run on the municipality's cPanel/WHM VPS. Done once, in this order:
+The full server (control panel, live updates, Facebook, AI) runs on the GoDaddy VPS that hosts livelopez.gov.ph (AlmaLinux 9, WHM/cPanel), behind Cloudflare. It is set up the same way as monitor.livelopez.gov.ph:
 
-1. **DNS:** the domain's DNS is on Cloudflare. Cloudflare → livelopez.gov.ph → DNS → Add record: type **A**, name `overlay`, IPv4 = the VPS IP, proxy status **DNS only** (grey cloud), so AutoSSL can issue the certificate.
-2. **Node.js:** WHM → EasyApache 4 → Customize → install `ea-nodejs22` (or 20) and `ea-apache24-mod-passenger` → Provision. WHM → Feature Manager → turn on **Application Manager** for the account.
-3. **Subdomain:** cPanel → Domains → Create a New Domain → `overlay.livelopez.gov.ph`.
-4. **SSL:** cPanel → SSL/TLS Status → Run AutoSSL. The panel and OBS need `https://`.
-5. **Code:** cPanel → Git Version Control → Create → clone this repository into `sb-overlays`. For a private repository, add the key cPanel shows as a read-only deploy key on GitHub.
-6. **App:** cPanel → Application Manager → Register Application:
-   - Domain `overlay.livelopez.gov.ph`, base path `/`, application path `sb-overlays`, environment **Production**.
-   - Environment variables: `CONTROL_PASSWORD`, `SESSION_SECRET` (long random text), `ANTHROPIC_API_KEY`, `FB_PAGE_ID`, `FB_PAGE_TOKEN`.
-   - Deploy, then **Ensure dependencies** (runs `npm install`).
-   - Startup file is `app.cjs` (Passenger loads apps with `require()`; `app.cjs` loads `server.js`). Application Manager has no field for it, so step 7 sets it.
-7. **One process, always on.** The settings live in the server's memory, so there must be exactly one copy running, and it must not be shut down when idle. Passenger gives a Node app one process that takes every connection, so it won't start a second copy on its own; `PassengerMinInstances 1` stops it from idling out. In WHM → Terminal (replace `CPUSER` with the cPanel account name):
-   ```
-   for t in ssl std; do
-     d=/etc/apache2/conf.d/userdata/$t/2_4/CPUSER/overlay.livelopez.gov.ph
-     mkdir -p "$d"
-     printf 'PassengerStartupFile app.cjs\nPassengerMinInstances 1\n' > "$d/overlay.conf"
-   done
-   /scripts/rebuildhttpdconf && apachectl -t && /scripts/restartsrv_httpd
-   ```
-   `apachectl -t` checks the config first; if it prints an error, Apache is not restarted. In that case delete the two `overlay.conf` files and run `/scripts/rebuildhttpdconf` again, so a later restart doesn't pick up the broken config. Do **not** add `PassengerMaxInstances` (Passenger Enterprise only) or `PassengerPoolIdleTime` (server-wide only): Apache refuses both here.
-   If Passenger gives trouble, run the app as a systemd service on a local port instead, with an Apache reverse proxy that passes WebSockets (`mod_proxy_wstunnel`).
+```text
+OBS / panel ──HTTPS──► Cloudflare ──HTTPS──► Apache (cPanel) ──► overlays on 127.0.0.1:8780
+                                               │
+                                               └─ livelopez.gov.ph and other sites: unchanged
+```
 
-**First start** copies the title, ticker and colours from `static/config.json` and `config-sb.json`, so it begins with what the Vercel version shows.
+- The overlays run as their own service (`lgu-overlays`) under their own system user, reachable only from the server itself. Apache forwards **only** `overlay.livelopez.gov.ph` to it, including the live connection (`/ws`).
+- Code in `/opt/lgu-overlays`, saved title/ticker/logo in `/var/lib/lgu-overlays`, settings (password, keys) in `/etc/lgu-overlays/env`.
 
-**Links:**
+`SERVER_IP` below is the VPS's public IP address (GoDaddy → the server, or the top of WHM). It is deliberately not written here, because this repository is public.
+
+You need WHM root access (WHM → **Terminal**), the cPanel account name (WHM → **List Accounts**; it is `ictulopez` for livelopez.gov.ph) and the Cloudflare dashboard.
+
+### 1. Create the subdomain (cPanel)
+
+WHM → **List Accounts** → the livelopez.gov.ph account → **cPanel** → **Domains** → **Create A New Domain** → `overlay.livelopez.gov.ph`. Untick "Share document root" if offered.
+
+### 2. Make the HTTPS certificate (Cloudflare)
+
+Cloudflare → livelopez.gov.ph → **SSL/TLS** → **Origin Server** → **Create Certificate**: let Cloudflare generate the key (RSA), hostname `overlay.livelopez.gov.ph` only, 15 years → **Create**. Keep the page open: the **private key is shown only once**.
+
+### 3. Install the certificate (cPanel)
+
+Same cPanel account → **Security** → **SSL/TLS** → **Manage SSL sites**: domain `overlay.livelopez.gov.ph`, paste the **Origin Certificate** into CRT and the **Private Key** into KEY → **Install Certificate**. (cPanel warns browsers don't trust it: expected, only Cloudflare connects with it.)
+
+### 4. Install the overlays (WHM Terminal, as root)
+
+```bash
+git clone https://github.com/StanleyPangaruy/sb-overlays.git /opt/lgu-overlays
+sudo bash /opt/lgu-overlays/deploy/setup-cpanel.sh ictulopez
+```
+
+The script:
+
+1. checks the server: cPanel account, subdomain, certificate, Apache modules and Apache's current settings;
+2. uses Node.js 20.12+ if the server has it, otherwise installs Node.js 22 from AlmaLinux's own packages (no system upgrade);
+3. installs the overlays in `/opt/lgu-overlays`;
+4. asks for the **control panel password**, and optionally the Anthropic API key and the Facebook Page ID and token (nothing typed is shown; Enter skips the optional ones);
+5. starts the `lgu-overlays` service on `127.0.0.1:8780` (the next free port if that one is taken);
+6. adds the Apache forwarding for this subdomain only, checks Apache's settings, and **removes it again without restarting Apache if Apache rejects it**;
+7. checks the overlay page, the control panel and the live connection on the server itself.
+
+It ends with `Done. https://overlay.livelopez.gov.ph works on this server.` If not, send the last lines to whoever is helping you.
+
+> If step 1 says a module is off: WHM → **EasyApache 4** → **Customize** → **Apache Modules** → turn on `mod_proxy`, `mod_proxy_http`, `mod_proxy_wstunnel`, `mod_headers`, `mod_rewrite` → **Provision**, then run the script again. It is safe to run again at any time.
+
+On first start the server copies the title, ticker and colours from `static/config.json` and `config-sb.json`, so it begins with what the Vercel version shows.
+
+### 5. Cloudflare settings
+
+Cloudflare → livelopez.gov.ph:
+
+1. **DNS** → **Records** → **Add record**: Type `A`, Name `overlay`, IPv4 `SERVER_IP`, Proxy status **Proxied** (orange cloud) → **Save**.
+2. **SSL/TLS** → **Overview**: if the mode is already **Full (strict)**, skip this. Otherwise **don't change it** (the main site depends on it). Instead: **Rules** → **Configuration Rules** → **Create rule** → name `Overlay SSL` → *Hostname* *equals* `overlay.livelopez.gov.ph` → **SSL** → **Full (strict)** → **Deploy**.
+3. **Caching** → **Cache Rules** → **Create rule** → name `Overlay no cache` → *Hostname* *equals* `overlay.livelopez.gov.ph` → **Bypass cache** → **Deploy**. (Without it Cloudflare keeps old copies of `overlay.js`, `overlay.css` and the logo after an update.)
+
+Then open `https://overlay.livelopez.gov.ph/control` and log in, and open `https://overlay.livelopez.gov.ph/overlay?preview` in another tab: a title change applied in the panel should show within a second.
+
+### Links for OBS
+
+The panel's **Links for OBS** box lists them, with Copy buttons:
 
 | What | URL |
 |---|---|
 | Control panel (password) | `https://overlay.livelopez.gov.ph/control` |
 | Lower third only | `https://overlay.livelopez.gov.ph/overlay?only=lowerthird` |
-| SB lower third only | `https://overlay.livelopez.gov.ph/overlay?theme=sb&only=lowerthird` |
+| SB lower third only | `https://overlay.livelopez.gov.ph/overlay?only=lowerthird&theme=sb` |
 | Corner badge | `https://overlay.livelopez.gov.ph/overlay?only=corner` |
 
-**Updating the code later:** cPanel → Git Version Control → Manage → Pull, then Application Manager → Restart. Title and ticker changes don't need this: do them in the panel.
-
 The overlay links stay public so OBS can load them; only the panel and its API need the password. Overlays connected without a login can only receive updates, never send them.
+
+### Day to day
+
+| Task | Command (WHM Terminal) |
+| --- | --- |
+| Install the newest code from GitHub | `sudo bash /opt/lgu-overlays/deploy/update.sh` |
+| Change the password or keys | `nano /etc/lgu-overlays/env`, then `systemctl restart lgu-overlays` |
+| See what happened | `journalctl -u lgu-overlays -n 100` |
+
+Title and ticker changes never need any of this: do them in the panel. `update.sh` copies the saved settings to `/var/lib/lgu-overlays/backups` before each update (newest 12 kept).
+
+### Troubleshooting
+
+| What you see | Likely cause and fix |
+| --- | --- |
+| Cloudflare **526** "Invalid SSL certificate" | The origin certificate isn't installed for the subdomain (step 3), or SSL is Full (strict) without it. |
+| Cloudflare **521/522** | Apache isn't answering: WHM → **Restart Services** → HTTP Server (Apache). |
+| **502** "Bad gateway" | The overlay service is down: `systemctl status lgu-overlays` and `journalctl -u lgu-overlays -n 50`. |
+| The overlay shows but never updates | The live connection (`/ws`) is blocked: check `mod_proxy_wstunnel` is on, and that the setup script's last check said `101`. |
+| **403** page from Apache (not the panel's own pages) | Usually ModSecurity. WHM → **ModSecurity Tools** → **Hits List** shows the rule. To turn it off for this subdomain only, add `<IfModule security2_module>SecRuleEngine Off</IfModule>` to `/etc/apache2/conf.d/userdata/ssl/2_4/ictulopez/overlay.livelopez.gov.ph/lgu-overlays.conf`, then run `/usr/local/cpanel/scripts/rebuildhttpdconf && /usr/local/cpanel/scripts/restartsrv_httpd`. |
+| OBS shows a Cloudflare challenge page | A Security setting (Bot Fight Mode, "Under Attack" mode or a WAF rule) is challenging the overlay. Add a WAF **Skip** rule for *Hostname equals* `overlay.livelopez.gov.ph`, or turn the setting off. |
+
+To remove the overlays from the server: `rm -f /etc/apache2/conf.d/userdata/*/2_4/ictulopez/overlay.livelopez.gov.ph/lgu-overlays.conf`, then `/usr/local/cpanel/scripts/rebuildhttpdconf && /usr/local/cpanel/scripts/restartsrv_httpd`, `systemctl disable --now lgu-overlays`, and delete the subdomain in cPanel and the DNS record in Cloudflare. The saved settings stay in `/var/lib/lgu-overlays` until you delete that folder.
 
 ## Online version (static, no control panel)
 

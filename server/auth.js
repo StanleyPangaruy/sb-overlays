@@ -54,7 +54,7 @@ export function createAuth({ password, secret, secureCookies }) {
   // Slow down password guessing: a few tries per minute per address.
   const tries = new Map();
   function clientIp(req) {
-    // Behind Apache/Passenger the real address is the last one the proxy appended.
+    // Behind Apache (reverse proxy) the real address is the last one the proxy appended.
     const fwd = (req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean);
     return fwd.at(-1) || req.socket.remoteAddress || '?';
   }

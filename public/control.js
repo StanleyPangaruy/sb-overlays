@@ -399,7 +399,7 @@
   api('/api/facebook/status').then((r) => r.json()).then(({ configured }) => {
     $('fb-status').textContent = configured
       ? 'Facebook Page connected. Fetch posts, tick the ones you want, then add them to the ticker.'
-      : 'Facebook is not set up yet. Add FB_PAGE_ID and FB_PAGE_TOKEN to the server settings (.env locally, cPanel on the VPS) and restart (see README).';
+      : 'Facebook is not set up yet. Add FB_PAGE_ID and FB_PAGE_TOKEN to the server settings (.env locally, /etc/lgu-overlays/env on the VPS) and restart (see README).';
     $('fb-fetch').disabled = !configured;
   });
 
