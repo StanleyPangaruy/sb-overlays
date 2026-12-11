@@ -63,17 +63,13 @@ for candidate in "$(command -v node 2>/dev/null || true)" /opt/cpanel/ea-nodejs2
   if [ -n "$candidate" ] && [ -x "$candidate" ] && node_ok "$candidate"; then NODE="$candidate"; break; fi
 done
 if [ -z "$NODE" ]; then
-  dnf module reset -y -q nodejs >/dev/null 2>&1 || true
-  if dnf -q repolist --enabled 2>/dev/null | grep -qi '^nodesource-nodejs'; then
-    # This server already has the NodeSource repository; its nodejs package includes npm.
-    echo "Installing Node.js from the NodeSource repository already set up here (nothing else is upgraded)."
-    dnf install -y -q nodejs >/dev/null
-  else
-    echo "Installing Node.js 22 from AlmaLinux's own packages (nothing else is upgraded)."
-    dnf module enable -y -q nodejs:22 >/dev/null 2>&1 || dnf module enable -y -q nodejs:20 >/dev/null
-    dnf install -y -q nodejs npm >/dev/null
+  # cPanel's own Node.js package installs in /opt/cpanel/ea-nodejs22 next to anything already
+  # on the server, so the system's Node.js (and whatever uses it) is left exactly as it is.
+  echo "Installing cPanel's Node.js package (ea-nodejs22) in /opt/cpanel; the system's Node.js is not touched."
+  if dnf install -y -q ea-nodejs22 >/dev/null 2>&1; then NODE=/opt/cpanel/ea-nodejs22/bin/node
+  elif dnf install -y -q ea-nodejs20 >/dev/null 2>&1; then NODE=/opt/cpanel/ea-nodejs20/bin/node
+  else fail "could not install ea-nodejs22 or ea-nodejs20. Install one in WHM → EasyApache 4 → Customize → Additional Packages, then run this again."
   fi
-  NODE="$(command -v node)"
   node_ok "$NODE" || fail "Node.js $("$NODE" -v) is too old; 20.12 or newer is needed."
 fi
 NPM="$(dirname "$NODE")/npm"

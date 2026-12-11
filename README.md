@@ -139,7 +139,7 @@ sudo bash /opt/lgu-overlays/deploy/setup-cpanel.sh ictulopez
 The script:
 
 1. checks the server: cPanel account, subdomain, certificate, Apache modules and Apache's current settings;
-2. uses Node.js 20.12+ if the server has it, otherwise installs Node.js 22 from AlmaLinux's own packages (no system upgrade);
+2. uses Node.js 20.12+ if the server has it, otherwise installs cPanel's own Node.js 22 package (`ea-nodejs22`, in `/opt/cpanel`), leaving any Node.js already on the server untouched;
 3. installs the overlays in `/opt/lgu-overlays`;
 4. asks for the **control panel password**, and optionally the Anthropic API key (nothing typed is shown; Enter skips the key);
 5. starts the `lgu-overlays` service on `127.0.0.1:8780` (the next free port if that one is taken);
