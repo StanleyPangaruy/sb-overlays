@@ -379,7 +379,6 @@
 
   function connect() {
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-    ws.onopen = () => { $('conn').textContent = 'connected'; $('conn').className = 'conn ok'; };
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
       if (m.type === 'error' && m.login) return toLogin();
@@ -389,8 +388,6 @@
       if (st === style) onState(m.state);
     };
     ws.onclose = () => {
-      $('conn').textContent = 'disconnected — retrying';
-      $('conn').className = 'conn bad';
       setTimeout(connect, 1500);
     };
   }

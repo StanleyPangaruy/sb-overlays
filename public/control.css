@@ -36,9 +36,6 @@ header {
 }
 header h1 { font-size: 16px; margin: 0; letter-spacing: .01em; }
 .spacer { flex: 1; }
-.conn { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: #3a3f46; }
-.conn.ok { background: #14532d; color: #b7f7cf; }
-.conn.bad { background: #5b1414; color: #ffc9c9; }
 
 .style-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .style-switch button {
@@ -249,7 +246,6 @@ code { background: var(--field); padding: 1px 6px; border-radius: 4px; color: #9
 @media (max-width: 560px) {
   header { padding: 8px 10px; gap: 8px; }
   header h1 { font-size: 14px; white-space: nowrap; }
-  .conn { font-size: 0; width: 10px; height: 10px; padding: 0; flex: none; }
   .style-switch button { padding: 5px 9px; font-size: 12px; }
   .layout { padding: 10px; gap: 16px; }
   .lt-top { min-height: 50px; }

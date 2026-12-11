@@ -1,11 +1,11 @@
 @echo off
 setlocal
-title SB Overlays
+title LGU Overlays
 cd /d "%~dp0"
 
 echo.
 echo   ===============================
-echo          SB Overlays launcher
+echo          LGU Overlays launcher
 echo   ===============================
 echo.
 

@@ -1,4 +1,4 @@
-# SB Overlays: Lower Third for OBS
+# LGU Overlays: Lower Third for OBS
 
 A live lower third (logo, red title bar, social strip, clock and scrolling ticker) that runs as an OBS **Browser Source**. You control it from a web panel.
 
