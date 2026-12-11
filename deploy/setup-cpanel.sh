@@ -184,6 +184,34 @@ if ! /usr/sbin/httpd -t >/dev/null 2>&1; then
 fi
 /usr/local/cpanel/scripts/restartsrv_httpd >/dev/null
 
+# cPanel's NGINX (ea-nginx) sits in front of Apache on this server and drops the WebSocket
+# upgrade, so send /ws for this subdomain straight from NGINX to the overlays.
+NGINX_DIR="/etc/nginx/conf.d/users/$CPUSER/$ADDRESS"
+if [ -d /etc/nginx/conf.d/users ] && command -v nginx >/dev/null; then
+  mkdir -p "$NGINX_DIR"
+  cat > "$NGINX_DIR/$NAME-ws.conf" <<EOF
+# LGU Overlays (written by deploy/setup-cpanel.sh): live connection for this subdomain only.
+location /ws {
+    proxy_pass http://127.0.0.1:$PORT;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade \$http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host \$host;
+    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_read_timeout 1h;
+    proxy_send_timeout 1h;
+}
+EOF
+  if nginx -t >/dev/null 2>&1; then
+    systemctl reload nginx
+  else
+    nginx -t || true
+    rm -f "$NGINX_DIR/$NAME-ws.conf"
+    fail "NGINX rejected the live-connection settings (above). They were removed again; NGINX was not reloaded."
+  fi
+fi
+
 echo "== 7/7 Checking it on this server"
 sleep 2
 at() { curl -sk --http1.1 --resolve "$ADDRESS:443:127.0.0.1" "$@"; }

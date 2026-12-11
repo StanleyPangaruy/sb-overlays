@@ -192,11 +192,11 @@ Title and ticker changes never need any of this: do them in the panel. `update.s
 | Cloudflare **526** "Invalid SSL certificate" | The origin certificate isn't installed for the subdomain (step 3), or SSL is Full (strict) without it. |
 | Cloudflare **521/522** | Apache isn't answering: WHM → **Restart Services** → HTTP Server (Apache). |
 | **502** "Bad gateway" | The overlay service is down: `systemctl status lgu-overlays` and `journalctl -u lgu-overlays -n 50`. |
-| The overlay shows but never updates | The live connection (`/ws`) is blocked: check `mod_proxy_wstunnel` is on, and that the setup script's last check said `101`. |
+| The overlay shows but never updates | The live connection (`/ws`) is blocked: this server has cPanel's NGINX in front of Apache, so the setup script adds `/etc/nginx/conf.d/users/ictulopez/overlay.livelopez.gov.ph/lgu-overlays-ws.conf` to pass `/ws` straight to the overlays. Check that file exists and that the script's last check said `101`. |
 | **403** page from Apache (not the panel's own pages) | Usually ModSecurity. WHM → **ModSecurity Tools** → **Hits List** shows the rule. To turn it off for this subdomain only, add `<IfModule security2_module>SecRuleEngine Off</IfModule>` to `/etc/apache2/conf.d/userdata/ssl/2_4/ictulopez/overlay.livelopez.gov.ph/lgu-overlays.conf`, then run `/usr/local/cpanel/scripts/rebuildhttpdconf && /usr/local/cpanel/scripts/restartsrv_httpd`. |
 | OBS shows a Cloudflare challenge page | A Security setting (Bot Fight Mode, "Under Attack" mode or a WAF rule) is challenging the overlay. Add a WAF **Skip** rule for *Hostname equals* `overlay.livelopez.gov.ph`, or turn the setting off. |
 
-To remove the overlays from the server: `rm -f /etc/apache2/conf.d/userdata/*/2_4/ictulopez/overlay.livelopez.gov.ph/lgu-overlays.conf`, then `/usr/local/cpanel/scripts/rebuildhttpdconf && /usr/local/cpanel/scripts/restartsrv_httpd`, `systemctl disable --now lgu-overlays`, and delete the subdomain in cPanel and the DNS record in Cloudflare. The saved settings stay in `/var/lib/lgu-overlays` until you delete that folder.
+To remove the overlays from the server: `rm -f /etc/apache2/conf.d/userdata/*/2_4/ictulopez/overlay.livelopez.gov.ph/lgu-overlays.conf /etc/nginx/conf.d/users/ictulopez/overlay.livelopez.gov.ph/lgu-overlays-ws.conf`, `systemctl reload nginx`, then `/usr/local/cpanel/scripts/rebuildhttpdconf && /usr/local/cpanel/scripts/restartsrv_httpd`, `systemctl disable --now lgu-overlays`, and delete the subdomain in cPanel and the DNS record in Cloudflare. The saved settings stay in `/var/lib/lgu-overlays` until you delete that folder.
 
 ## Online version (static, no control panel)
 
