@@ -10,129 +10,147 @@
 <header>
   <h1>SB Overlays</h1>
   <span id="conn" class="conn">connecting…</span>
-  <div class="style-switch" role="group" aria-label="Style">
-    <button data-style-btn="usual" title="Everyday events: /overlay">Usual</button>
-    <button data-style-btn="sb" title="Sangguniang Bayan sessions: /overlay?theme=sb">SB</button>
+  <div class="style-switch" role="group" aria-label="Which lower third to edit">
+    <button data-style-btn="usual" title="Everyday livestreams">Usual</button>
+    <button data-style-btn="sb" title="Sangguniang Bayan sessions">SB session</button>
   </div>
   <div class="spacer"></div>
-  <button id="btn-show" class="btn big go">SHOW</button>
-  <button id="btn-hide" class="btn big stop">HIDE</button>
+  <a id="logout" class="logout" href="/logout" hidden>Log out</a>
 </header>
 
-<main>
-  <details class="card wide" data-key="preview">
-    <summary><h2>Preview</h2></summary>
-    <div class="card-body">
-      <div class="preview" id="preview"><iframe id="preview-frame" title="Overlay preview"></iframe></div>
-      <p class="hint">OBS: add a <b>Browser Source</b> → URL <code id="overlay-url"></code> → Width <b>1920</b>, Height <b>1080</b>. To dock this panel: <b>Docks → Custom Browser Docks</b> → URL <code id="control-url"></code>.</p>
+<main class="layout">
+  <!-- Left: what's on the lower third -->
+  <section class="editor" aria-labelledby="editor-h">
+    <h2 id="editor-h" class="section-title">Lower third</h2>
+
+    <!-- Drawn like the overlay's title bar, in its real colours -->
+    <div class="lt-mock">
+     <div class="lt-top">
+      <label class="lt-live">
+        <span class="sr-only">Live label</span>
+        <input data-k="liveLabel" placeholder="LIVE" aria-label="Live label">
+      </label>
+      <span class="lt-pipe" aria-hidden="true">|</span>
+      <label class="lt-title">
+        <span class="sr-only">Title</span>
+        <input data-k="title" placeholder="Event title" aria-label="Title">
+      </label>
+     </div>
+      <label class="lt-sub">
+        <span class="sr-only">Second line</span>
+        <input data-k="subtitle" placeholder="Second line (optional), e.g. Sangguniang Bayan ng Lopez, Quezon" aria-label="Second line">
+        <span class="lt-sub-ticker">The ticker scrolls on this white bar. Edit its lines below.</span>
+      </label>
     </div>
-  </details>
-
-  <div class="grid">
-    <details class="card wide" id="speakers" data-key="speakers">
-      <summary><h2>Speakers</h2> <span class="badge live-badge" id="sp-badge" hidden>ON AIR</span></summary>
-      <div class="card-body">
-      <div class="sp-status" id="sp-status">
-        <span class="sp-dot"></span>
-        <span id="sp-status-text">No speaker on air</span>
-        <div class="spacer"></div>
-        <button id="sp-off" class="btn stop">Take off <kbd>Esc</kbd></button>
-      </div>
-
-      <details class="sub" data-key="quick">
-        <summary>Guest speaker (not in the list)</summary>
-        <div class="row">
-          <label>Name <input id="sp-q-name" placeholder="Hon. Juan Dela Cruz"></label>
-          <label>Position <input id="sp-q-title" placeholder="Punong Barangay, Brgy. Magnolia"></label>
-          <button id="sp-q-go" class="btn go">Put on air</button>
-          <button id="sp-q-save" class="btn">Save to list</button>
-        </div>
-        <p id="sp-q-err" class="err" hidden></p>
-      </details>
-
-      <table class="roster" id="sp-table">
-        <thead><tr><th>#</th><th>Name</th><th>Position</th><th></th></tr></thead>
-        <tbody id="sp-roster"></tbody>
-      </table>
-      <div class="row">
-        <button id="sp-edit" class="btn">Edit list</button>
-        <button id="sp-add" class="btn" hidden>Add speaker</button>
-        <label class="inline">Auto-hide after <input type="number" id="sp-autohide" min="0" max="120" class="narrow"> seconds <small>(0 = stay until you take it off)</small></label>
-      </div>
-      <p class="muted">Click a name to put it on air, or a committee under it to show them as its chairman or vice-chairman. Click again to take it off. Keys <kbd>1</kbd>–<kbd>9</kbd> and <kbd>Esc</kbd> work too while this panel has focus.</p>
+    <div class="row tight">
+      <label class="chk"><input type="checkbox" data-k="showClock"> Clock</label>
+      <label class="chk"><input type="checkbox" data-k="showSocial"> Social links</label>
+      <span class="muted small">Top bar: label | title, in capitals. White bar: the ticker while it is on; with the ticker off, an optional second line (empty hides the bar).</span>
     </div>
-    </details>
 
-    <details class="card" data-key="title">
-      <summary><h2>Title bar</h2></summary>
-      <div class="card-body">
-      <label>Live label <input data-k="liveLabel" placeholder="LIVE"></label>
-      <label>Title <input data-k="title" placeholder="MAGNOLIA DISTRICT ASSEMBLY"></label>
-      <div class="row">
-        <label class="chk"><input type="checkbox" data-k="showClock"> Show clock</label>
-        <label>Time zone <input data-k="timeZone" placeholder="Asia/Manila"></label>
-      </div>
-    </div>
-    </details>
-
-    <details class="card" data-key="ticker">
-      <summary><h2>Ticker</h2></summary>
-      <div class="card-body">
+    <div class="ticker-head">
+      <h2 class="section-title">Ticker <span class="count" id="ticker-count"></span></h2>
       <label class="chk"><input type="checkbox" data-k="tickerVisible"> Show ticker</label>
-      <label>Ticker items <small>(one per line)</small>
-        <textarea data-k="tickerItems" rows="6"></textarea>
-      </label>
-      <div class="row">
-        <label>Separator <input data-k="tickerSeparator" class="narrow"></label>
-        <label>Speed <input type="range" min="30" max="300" step="5" data-k="tickerSpeed"> <span id="speed-val"></span> px/s</label>
+    </div>
+
+    <div class="ticker-box">
+      <ol class="ticker-list" id="ticker-list"></ol>
+      <textarea data-k="tickerItems" id="ticker-text" rows="10" hidden aria-label="Ticker lines, one per line"></textarea>
+      <div class="ticker-actions">
+        <button id="ticker-add" class="btn">Add line</button>
+        <button id="ticker-mode" class="btn quiet" aria-pressed="false">Edit all as text</button>
+        <label class="speed">Speed <input type="range" min="30" max="300" step="5" data-k="tickerSpeed"> <span id="speed-val"></span> px/s</label>
       </div>
     </div>
+
+    <details class="fold" data-key="facebook">
+      <summary>Add news from Facebook</summary>
+      <div class="fold-body">
+        <p id="fb-status" class="muted"></p>
+        <div class="row">
+          <button id="fb-fetch" class="btn">Fetch latest posts</button>
+          <label>Max characters per post <small>(stops at the last full sentence)</small> <input type="number" id="fb-max" value="200" min="40" max="1000" class="narrow"></label>
+          <label class="chk"><input type="checkbox" id="fb-firstpara" checked> First paragraph only</label>
+        </div>
+        <ul id="fb-list" class="fb-list"></ul>
+        <div class="row" id="fb-actions" hidden>
+          <button id="fb-add" class="btn">Add selected to ticker</button>
+          <button id="fb-replace" class="btn">Replace ticker with selected</button>
+        </div>
+
+        <div class="ai" id="ai-box" hidden>
+          <h3>Rewrite with AI <small class="muted">(Claude Haiku)</small></h3>
+          <p class="muted">Uses the posts ticked above, plus anything pasted here. The AI merges them with the current ticker, drops lines that are out of date, and shows you the result to check before anything goes on air.</p>
+          <label>Paste posts <small>(one post per line, or a blank line between posts)</small>
+            <textarea id="ai-paste" rows="4" placeholder="TINGNAN | BUNTIS KIT DISTRIBUTION December 07, 2026 Mahigit 200 buntis kits…"></textarea>
+          </label>
+          <div class="row">
+            <button id="ai-run" class="btn primary">Rewrite with AI</button>
+            <span id="ai-status" class="muted" role="status"></span>
+          </div>
+          <div id="ai-result" hidden>
+            <p class="muted">Untick lines you don't want, edit any text, and use ↑ ↓ to reorder. Then press <b>Use these lines</b> and <b>Apply</b>.</p>
+            <ol id="ai-items" class="ai-items"></ol>
+            <div id="ai-dropped-box" hidden>
+              <h4>Lines the AI would drop <small class="muted">(tick to keep one)</small></h4>
+              <ul id="ai-dropped" class="ai-items"></ul>
+            </div>
+            <ul id="ai-skipped" class="ai-notes"></ul>
+            <div class="row">
+              <button id="ai-use" class="btn primary">Use these lines</button>
+              <button id="ai-clear" class="btn">Discard</button>
+            </div>
+          </div>
+        </div>
+        <p class="muted" id="ai-off" hidden>AI rewrite is off. Add <code>ANTHROPIC_API_KEY</code> to the server settings and restart to turn it on.</p>
+      </div>
     </details>
 
-    <details class="card wide" data-key="facebook">
-      <summary><h2>Facebook posts → ticker</h2></summary>
-      <div class="card-body">
-      <p id="fb-status" class="muted"></p>
-      <div class="row">
-        <button id="fb-fetch" class="btn">Fetch latest posts</button>
-        <label>Max characters per post <small>(stops at the last full sentence)</small> <input type="number" id="fb-max" value="200" min="40" max="1000" class="narrow"></label>
-        <label class="chk"><input type="checkbox" id="fb-firstpara" checked> First paragraph only</label>
+    <details class="fold" data-key="more">
+      <summary>More settings</summary>
+      <div class="fold-body">
+        <h3>Social links</h3>
+        <div class="grid2">
+          <label>Website <input data-k="social.website"></label>
+          <label>YouTube <input data-k="social.youtube"></label>
+          <label>Facebook <input data-k="social.facebook"></label>
+          <label>Instagram <input data-k="social.instagram"></label>
+        </div>
+        <h3>Ticker</h3>
+        <div class="row">
+          <label>Separator between lines <input data-k="tickerSeparator" class="narrow"></label>
+          <label>Time zone for the clock <input data-k="timeZone" placeholder="Asia/Manila"></label>
+        </div>
+        <h3>Colours and logo</h3>
+        <div class="row">
+          <label>Title bar <input type="color" data-k="colors.bar"></label>
+          <label>Dots between ticker lines <input type="color" data-k="colors.ticker"></label>
+          <label>Clock <input type="color" data-k="colors.clock"></label>
+        </div>
+        <label>Logo <small>(PNG with a transparent background works best)</small>
+          <input type="file" id="logo-file" accept="image/png,image/jpeg,image/webp,image/svg+xml">
+        </label>
+        <button id="btn-reset" class="btn danger-outline">Reset this version to defaults</button>
       </div>
-      <ul id="fb-list" class="fb-list"></ul>
-      <div class="row" id="fb-actions" hidden>
-        <button id="fb-add" class="btn">Add selected to ticker</button>
-        <button id="fb-replace" class="btn">Replace ticker with selected</button>
-        <span class="muted">Then review the ticker items and press Apply.</span>
-      </div>
-    </div>
+    </details>
+  </section>
+
+  <!-- Right: what OBS sees, and the links to give it -->
+  <aside class="side">
+    <details class="fold preview-fold" data-key="preview">
+      <summary>Preview</summary>
+      <div class="preview" id="preview"><iframe id="preview-frame" title="Overlay preview"></iframe></div>
     </details>
 
-    <details class="card" data-key="social">
-      <summary><h2>Social strip</h2></summary>
-      <div class="card-body">
-      <label class="chk"><input type="checkbox" data-k="showSocial"> Show social strip</label>
-      <label>Website <input data-k="social.website"></label>
-      <label>YouTube <input data-k="social.youtube"></label>
-      <label>Facebook <input data-k="social.facebook"></label>
-      <label>Instagram <input data-k="social.instagram"></label>
-    </div>
-    </details>
+    <section class="links" aria-labelledby="links-h">
+      <h2 id="links-h" class="section-title">Links for OBS</h2>
+      <p class="muted small">In OBS: <b>Sources → + → Browser</b>, paste a link, and set the size to <b>1920 × 1080</b>. These are for the <b id="links-style">Usual</b> version.</p>
+      <ul class="link-list" id="link-list"></ul>
+      <p class="muted small">To control from inside OBS: <b>Docks → Custom Browser Docks</b>, with this link:</p>
+      <ul class="link-list" id="dock-link"></ul>
+    </section>
+  </aside>
 
-    <details class="card" data-key="look">
-      <summary><h2>Look</h2></summary>
-      <div class="card-body">
-      <div class="row">
-        <label>Bar <input type="color" data-k="colors.bar"></label>
-        <label>Ticker <input type="color" data-k="colors.ticker"></label>
-        <label>Clock <input type="color" data-k="colors.clock"></label>
-      </div>
-      <label>Logo <small>(PNG with transparent background works best)</small>
-        <input type="file" id="logo-file" accept="image/png,image/jpeg,image/webp,image/svg+xml">
-      </label>
-      <button id="btn-reset" class="btn danger-outline">Reset all to defaults</button>
-    </div>
-    </details>
-  </div>
   <div class="applybar" id="applybar" hidden>
     <span id="dirty-msg">Changes not on air yet</span>
     <button id="btn-revert" class="btn">Discard</button>

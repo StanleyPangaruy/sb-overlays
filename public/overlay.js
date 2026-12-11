@@ -2,7 +2,7 @@
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
   if (params.has('preview')) document.body.classList.add('preview-bg');
-  // ?only=lowerthird | corner | speaker: one part per OBS source (see README).
+  // ?only=lowerthird | corner: one part per OBS source (see README).
   if (params.has('only')) document.body.dataset.only = params.get('only');
 
   // Static mode: published without the Node server (see static/index.html).
@@ -36,7 +36,7 @@
 
   // ---------- Ticker ----------
   const track = $('ticker-track');
-  let x = 1920;          // start off-screen right
+  let x = null;          // set on the first frame: just past the right end of the white bar
   let copyWidth = 0;
   let speed = 110;       // px per second
   let lastTs = 0;
@@ -68,6 +68,7 @@
     const dt = lastTs ? Math.min((ts - lastTs) / 1000, 0.1) : 0;
     lastTs = ts;
     if (copyWidth > 0) {
+      if (x === null) x = track.parentElement.clientWidth || 1920;
       x -= speed * dt;
       if (x <= -copyWidth) x += copyWidth;
       track.style.transform = `translate3d(${x.toFixed(2)}px,0,0)`;
@@ -169,11 +170,19 @@
     root.style.setProperty('--bar', s.colors?.bar || '#d7141a');
     root.style.setProperty('--ticker', s.colors?.ticker || '#0c2d6b');
     root.style.setProperty('--clock', s.colors?.clock || '#1d5fc4');
-    root.style.setProperty('--ticker-h', s.tickerVisible ? '34px' : '0px');
 
     setText($('live'), s.liveLabel || '');
     $('pipe').classList.toggle('off', !s.liveLabel || !s.title);
     setText($('title'), s.title || '');
+    // White bar: the ticker when it's on, otherwise the second line (if any).
+    const tickerOn = Boolean(s.tickerVisible);
+    const sub = (s.subtitle || '').trim();
+    const white = tickerOn || Boolean(sub);
+    setText($('subtitle'), sub);
+    $('sub').classList.toggle('off', !white);
+    $('sub').classList.toggle('ticker-mode', tickerOn);
+    root.style.setProperty('--sub-h', white ? '40px' : '0px');
+    root.style.setProperty('--seal', white ? '132px' : '110px'); // smaller seal on a single bar
 
     $('clock').classList.toggle('off', !s.showClock);
     root.style.setProperty('--clock-w', s.showClock ? '232px' : '0px');
@@ -199,60 +208,8 @@
     const src = STATIC ? (s.logo || 'assets/logo.png') : `/logo?v=${s.logoVersion || 0}`;
     if (img.getAttribute('src') !== src) img.src = src;
 
-    lt.classList.toggle('hidden', !s.visible);
+    lt.classList.remove('hidden'); // always on; the stream switcher decides when it's seen
     setupCorner(s.cornerLogos);
-    renderSpeaker(s.speakerLive || {});
-  }
-
-  // ---------- Speaker plate ----------
-  const sp = $('speaker');
-  const spName = $('sp-name');
-  const spTitle = $('sp-title');
-  let spShown = { visible: false, name: '', title: '' };
-  let spSwapTimer;
-
-  // Shrink a line's font until it fits the available width.
-  function fitLine(el, base, min, maxW) {
-    el.style.fontSize = base + 'px';
-    let size = base;
-    while (el.getBoundingClientRect().width > maxW && size > min) {
-      size -= 1;
-      el.style.fontSize = size + 'px';
-    }
-  }
-
-  function setSpeakerText(name, title) {
-    spName.textContent = name;
-    spTitle.textContent = title;
-    // Keep clear of the social strip on the right when it's showing.
-    const social = $('social');
-    const socialLeft = social.offsetWidth > 0 ? social.offsetLeft : 1920;
-    const maxW = Math.min(socialLeft, 1920) - 182 - 28;
-    fitLine(spName, 40, 26, maxW);
-    fitLine(spTitle, 24, 16, maxW);
-  }
-
-  function renderSpeaker(live) {
-    if (!sp) return; // static page has no speaker plate
-    const next = { visible: Boolean(live.visible && live.name), name: live.name || '', title: live.title || '' };
-    const changed = next.name !== spShown.name || next.title !== spShown.title;
-    clearTimeout(spSwapTimer);
-
-    if (!next.visible) {
-      sp.classList.remove('show');
-    } else if (!spShown.visible) {
-      setSpeakerText(next.name, next.title);
-      void sp.offsetWidth; // restart transition
-      sp.classList.add('show');
-    } else if (changed) {
-      // Swap: wipe out, change text, wipe in.
-      sp.classList.remove('show');
-      spSwapTimer = setTimeout(() => {
-        setSpeakerText(next.name, next.title);
-        sp.classList.add('show');
-      }, 450);
-    }
-    spShown = next;
   }
 
   // ---------- Live connection ----------
@@ -271,6 +228,7 @@
     const o = {};
     if (params.has('title')) o.title = params.get('title');
     if (params.has('live')) o.liveLabel = params.get('live');
+    if (params.has('sub')) o.subtitle = params.get('sub');
     if (params.has('ticker')) o.tickerItems = params.getAll('ticker');
     return o;
   }

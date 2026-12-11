@@ -28,7 +28,7 @@ npm start
 
 ## Two versions: livestreams and SB sessions
 
-The lower third has two versions, picked by the browser source's URL. Each has **its own settings** (title, ticker, colours, clock, social strip, show/hide, which speaker is on air):
+The lower third has two versions, picked by the browser source's URL. Each has **its own settings** (title, ticker, colours, clock, social strip, show/hide):
 
 | Version | Look | URL ends with | Settings file (local) | Settings file (online) |
 |---|---|---|---|---|
@@ -37,9 +37,9 @@ The lower third has two versions, picked by the browser source's URL. Each has *
 
 Make one browser source per version (for example in an "SB Session" scene).
 
-**Control panel:** the **Usual | SB** switch at the top picks which version you're editing; SHOW/HIDE, Apply and the speaker buttons act on that version. A green dot on a switch button means that version is showing. Open `/control?style=sb` to start on SB, handy as a second OBS dock.
+**Control panel:** the **Usual | SB** switch at the top picks which version you're editing; Apply acts on that version. The lower third is always on in the overlay: show or hide it from your stream switcher (OBS, YoloBox). Open `/control?style=sb` to start on SB, handy as a second OBS dock.
 
-**Shared by both:** the speaker list (with committee roles), the logo and the corner badge.
+**Shared by both:** the logo and the corner badge.
 
 **Online:** `config-sb.json` only needs what differs from `config.json`; anything it leaves out (for example the ticker) comes from `config.json`. Add `"tickerItems": [...]` to it to give SB its own ticker.
 
@@ -52,7 +52,6 @@ Add `?only=` to the URL to show just one part, so each part can be its own OBS b
 | Everything (as before) | `/` | `/overlay` |
 | Lower third only (title bar, ticker, clock, socials, seal) | `/?only=lowerthird` | `/overlay?only=lowerthird` |
 | Top-right logo badge only | `/?only=corner` | `/overlay?only=corner` |
-| Speaker name plate only | — | `/overlay?only=speaker` |
 
 Combine with the SB version using `&`, e.g. `/?only=lowerthird&theme=sb`. Use either the separate links or the everything link in a scene, not both, or the part shows twice.
 
@@ -74,10 +73,10 @@ Settings, in `static/config.json` (online) or the `server.js` defaults (local):
 - Add or reorder logos in `images`. Use small square PNGs (about 320 x 320 px, transparent or white background); the badge is 132 px on screen. The 6000 px originals (`live_lopez.png`, `pictu_small.png`) are too heavy for OBS and are kept out of Git.
 
 
-- **SHOW / HIDE** animates the lower third in or out immediately.
-- Text edits (title, ticker, social) are staged. Press **Apply changes** (or Ctrl+Enter) to put them on air.
+- The title plate has two tiers: **label | title** in capitals on the coloured bar, and a white bar under it. While the ticker is on, it scrolls on the white bar (the Usual setup); with the ticker off, the white bar shows the optional **second line** (the SB setup), and an empty second line hides it.
+- Text edits (title, second line, ticker, social) are staged. Press **Apply changes** (or Ctrl+Enter) to put them on air.
 - Checkboxes, colours and ticker speed apply instantly.
-- Upload the municipal seal under **Look → Logo**. A transparent PNG works best.
+- Upload the municipal seal under **More settings → Logo**. A transparent PNG works best.
 - Settings are saved in `data/state.json` and survive restarts.
 
 ## Facebook posts → ticker
@@ -93,9 +92,55 @@ Requirements (Meta only allows this for Pages you manage):
 
 Keep `.env` private. It's git-ignored.
 
+## AI rewrite (Claude Haiku)
+
+The Facebook card in the panel has a **Rewrite with AI** button. It takes the posts you ticked, plus any you paste into the box (one post per line), and asks Claude Haiku to write ticker lines in the house style: "HEADLINE: one sentence", names and numbers exact, birthdays combined, no "TINGNAN", past dates reworded. It merges them with the current ticker and suggests which old lines to drop.
+
+You check the result: untick, edit or reorder lines, press **Use these lines**, then **Apply**. Nothing goes on air until you apply.
+
+Setup: create an API key at <https://console.anthropic.com> (API keys), and set `ANTHROPIC_API_KEY` in `.env` (or in cPanel on the VPS), then restart. A run of about 10 posts costs a fraction of a US cent. Set a monthly spend limit in the Console to be safe. Without a key the button is hidden.
+
+## Hosting on the VPS (overlay.livelopez.gov.ph)
+
+The full server (control panel, live updates, Facebook, AI) can run on the municipality's cPanel/WHM VPS. Done once, in this order:
+
+1. **DNS:** add an A record `overlay` → the VPS IP (WHM → DNS Zone Manager, or wherever `livelopez.gov.ph` DNS is managed).
+2. **Node.js:** WHM → EasyApache 4 → Customize → install `ea-nodejs22` (or 20) and `ea-apache24-mod-passenger` → Provision. WHM → Feature Manager → turn on **Application Manager** for the account.
+3. **Subdomain:** cPanel → Domains → Create a New Domain → `overlay.livelopez.gov.ph`.
+4. **SSL:** cPanel → SSL/TLS Status → Run AutoSSL. The panel and OBS need `https://`.
+5. **Code:** cPanel → Git Version Control → Create → clone this repository into `sb-overlays`. For a private repository, add the key cPanel shows as a read-only deploy key on GitHub.
+6. **App:** cPanel → Application Manager → Register Application:
+   - Domain `overlay.livelopez.gov.ph`, base path `/`, application path `sb-overlays`, environment **Production**.
+   - Environment variables: `CONTROL_PASSWORD`, `SESSION_SECRET` (long random text), `ANTHROPIC_API_KEY`, `FB_PAGE_ID`, `FB_PAGE_TOKEN`.
+   - Deploy, then **Ensure dependencies** (runs `npm install`).
+   - Startup file is `app.cjs` (Passenger loads apps with `require()`; `app.cjs` loads `server.js`).
+7. **One process, always on.** The settings live in the server's memory, so there must be exactly one copy running that never idles out. In WHM → Terminal, add an Apache include for the subdomain's vhost with:
+   ```
+   PassengerMinInstances 1
+   PassengerMaxInstances 1
+   PassengerPoolIdleTime 0
+   ```
+   then rebuild the Apache config and restart Apache (`/scripts/rebuildhttpdconf && /scripts/restartsrv_httpd`).
+   If Passenger gives trouble, run the app as a systemd service on a local port instead, with an Apache reverse proxy that passes WebSockets (`mod_proxy_wstunnel`).
+
+**First start** copies the title, ticker and colours from `static/config.json` and `config-sb.json`, so it begins with what the Vercel version shows.
+
+**Links:**
+
+| What | URL |
+|---|---|
+| Control panel (password) | `https://overlay.livelopez.gov.ph/control` |
+| Lower third only | `https://overlay.livelopez.gov.ph/overlay?only=lowerthird` |
+| SB lower third only | `https://overlay.livelopez.gov.ph/overlay?theme=sb&only=lowerthird` |
+| Corner badge | `https://overlay.livelopez.gov.ph/overlay?only=corner` |
+
+**Updating the code later:** cPanel → Git Version Control → Manage → Pull, then Application Manager → Restart. Title and ticker changes don't need this: do them in the panel.
+
+The overlay links stay public so OBS can load them; only the panel and its API need the password. Overlays connected without a login can only receive updates, never send them.
+
 ## Online version (static, no control panel)
 
-The `static/` folder is a hosted copy of the lower third that runs without the Node server, so OBS can load it from anywhere. It has no control panel, no speaker plates, no logo upload and no Facebook import. Its content comes from **`static/config.json`**.
+The `static/` folder is a hosted copy of the lower third that runs without the Node server, so OBS can load it from anywhere. It has no control panel, no logo upload and no Facebook import. Its content comes from **`static/config.json`**.
 
 ### Deploy to Vercel (one time)
 
@@ -115,10 +160,10 @@ Edit `static/config.json` (usual) or `static/config-sb.json` (SB session) on Git
 
 To change the logo, replace `static/assets/logo.png`.
 
-One OBS source can override the config with URL parameters. Repeat `ticker` for each ticker line:
+One OBS source can override the config with URL parameters (`live`, `title`, `sub` for the second line, and `ticker`, repeated for each line):
 
 ```
-https://<your-project>.vercel.app/?title=SPECIAL%20SESSION&live=LIVE&ticker=First%20line&ticker=Second%20line
+https://<your-project>.vercel.app/?title=SPECIAL%20SESSION&live=LIVE&sub=Sangguniang%20Bayan%20ng%20Lopez&ticker=First%20line&ticker=Second%20line
 ```
 
 ### Preview locally before pushing

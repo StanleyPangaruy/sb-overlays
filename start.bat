@@ -43,7 +43,7 @@ start "" /b cmd /c "ping -n 3 127.0.0.1 >nul & start "" http://localhost:%PORT%/
 
 echo   Keep this window open while streaming. Close it to stop the overlay.
 echo.
-node --env-file-if-exists=.env server.js
+node server.js
 
 echo.
 echo   Server stopped.

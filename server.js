@@ -5,10 +5,14 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { createAuth, safeNext } from './server/auth.js';
+import { aiConfigured, rewriteTicker } from './server/ai-ticker.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
+// Local use: settings from .env. On the VPS they come from cPanel's environment variables instead.
+try { process.loadEnvFile(path.join(ROOT, '.env')); } catch { /* no .env file */ }
 const PUBLIC_DIR = path.join(ROOT, 'public');
-const DATA_DIR = path.join(ROOT, 'data');
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(ROOT, 'data');
 // Each style of the lower third keeps its own settings file.
 // usual = everyday events (/overlay), sb = Sangguniang Bayan sessions (/overlay?theme=sb).
 const STYLES = ['usual', 'sb'];
@@ -18,11 +22,17 @@ const STATE_FILES = {
 };
 const LOGO_FILE = path.join(DATA_DIR, 'logo');
 const PORT = Number(process.env.PORT) || 3000;
+const auth = createAuth({
+  password: process.env.CONTROL_PASSWORD,
+  secret: process.env.SESSION_SECRET,
+  secureCookies: process.env.NODE_ENV === 'production',
+});
 
 const DEFAULT_STATE = {
-  visible: true,
   liveLabel: 'LIVE',
   title: 'MAGNOLIA DISTRICT ASSEMBLY',
+  // Second line, on the white bar under the title. Empty hides the white bar.
+  subtitle: '',
   showClock: true,
   timeZone: 'Asia/Manila',
   showSocial: true,
@@ -50,31 +60,16 @@ const DEFAULT_STATE = {
     images: ['/assets/corner-live-lopez.png', '/assets/corner-pictu.png'],
     seconds: 8,
   },
-
-  // Speaker name plate
-  speakerRoster: [
-    { id: 's1', name: 'Hon. Danilo A. Villanueva', title: 'Municipal Vice Mayor', committees: [], viceCommittees: [] },
-    { id: 's2', name: 'Hon. Ira Beatrice A. Ubana', title: 'Municipal Councilor', committees: ['Education, Arts and Culture', 'Tourism'], viceCommittees: ['Youth and Sports', 'Women, Children and Social Services'] },
-    { id: 's3', name: 'Hon. Aristotle R. Yumul', title: 'Municipal Councilor', committees: ['Cooperatives', 'Human Rights'], viceCommittees: [] },
-    { id: 's4', name: 'Hon. Rosemarie A. Olanda', title: 'Municipal Councilor', committees: ['Budget and Appropriation', 'Public Market and Slaughterhouse'], viceCommittees: ['Education, Arts and Culture', 'Environment and Land Use'] },
-    { id: 's5', name: 'Hon. Adrian Donald L. Segui', title: 'Municipal Councilor', committees: ['Laws, Rules, Ethics, Privileges and Good Government', 'Peace and Order, Natural Calamities and Public Safety'], viceCommittees: ['Barangay Affairs', 'Ways and Means', 'Commerce, Trade and Industry', 'Human Rights', 'Public Utilities, Transportation and Communication'] },
-    { id: 's6', name: 'Hon. Rembert A. Masaganda', title: 'Municipal Councilor', committees: ['Agriculture and Fisheries', 'Public Utilities, Transportation and Communication'], viceCommittees: ['Health and Sanitation'] },
-    { id: 's7', name: 'Hon. Efren V. Paraiso', title: 'Municipal Councilor', committees: ['Health and Sanitation', 'Environment and Land Use'], viceCommittees: ['Budget and Appropriation', 'Infrastructure and Public Works', 'Agriculture and Fisheries', 'Cooperatives', 'Peace and Order, Natural Calamities and Public Safety', 'Tourism'] },
-    { id: 's8', name: 'Hon. Sheree Ann S. Alivio', title: 'Municipal Councilor', committees: ['Commerce, Trade and Industry', 'Women, Children and Social Services'], viceCommittees: [] },
-    { id: 's9', name: 'Hon. Castor R. Alano', title: 'Municipal Councilor', committees: ['Infrastructure and Public Works', 'Ways and Means'], viceCommittees: ['Public Market and Slaughterhouse', 'Laws, Rules, Ethics, Privileges and Good Government'] },
-    { id: 's10', name: 'Hon. Joel T. Bile', title: 'Ex Officio Member, Pambayang Pederasyon ng mga Liga ng mga Barangay', committees: ['Barangay Affairs'], viceCommittees: [] },
-    { id: 's11', name: 'Hon. Irish Kaye E. Argosino', title: 'Ex Officio Member, Pambayang Pederasyon ng Sangguniang Kabataan', committees: ['Youth and Sports'], viceCommittees: [] },
-  ],
-  speakerLive: { visible: false, name: '', title: '' },
-  speakerAutoHide: 0, // seconds; 0 = stay until hidden
 };
 
-// Settings both styles share: the officials list, logo and corner badge. They live in state.json.
-const SHARED_KEYS = ['speakerRoster', 'logoVersion', 'cornerLogos', 'speakerAutoHide'];
+// Settings both styles share: the logo and corner badge. They live in state.json.
+const SHARED_KEYS = ['logoVersion', 'cornerLogos'];
 // What the SB style starts from on a fresh install: red and blue swapped.
 const SB_DEFAULTS = {
   liveLabel: 'LIVE',
   title: 'SANGGUNIANG BAYAN SESSION',
+  subtitle: 'SANGGUNIANG BAYAN NG LOPEZ, QUEZON',
+  tickerVisible: false, // SB sessions: no ticker, the white bar shows the second line
   colors: { bar: '#0c2d6b', ticker: '#d7141a', clock: '#ef4146' },
 };
 
@@ -99,32 +94,40 @@ async function readJson(file) {
   try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch { return null; }
 }
 
+// First start on a new server (no data/ yet): begin with what the static (Vercel) version shows now.
+const SEED_KEYS = ['liveLabel', 'title', 'subtitle', 'showClock', 'timeZone', 'showSocial', 'social', 'tickerVisible', 'tickerItems', 'tickerSeparator', 'tickerSpeed', 'colors'];
+async function staticSeed(name) {
+  const cfg = await readJson(path.join(ROOT, 'static', name));
+  return cfg ? pick(cfg, SEED_KEYS) : null;
+}
+
+// Drop settings from older versions that no longer exist (speaker name plates, committees, themes).
+function dropOldKeys(obj) {
+  for (const k of Object.keys(obj)) if (!Object.hasOwn(DEFAULT_STATE, k)) delete obj[k];
+  return obj;
+}
+
 async function loadState() {
   const saved = await readJson(STATE_FILES.usual);
-  const usual = deepMerge(defaultsFor('usual'), saved || {});
-  delete usual.committees; // older versions kept committees as a separate list
+  const seed = saved ? null : await staticSeed('config.json');
+  if (seed) console.log('  First start: copied title and ticker from static/config.json');
+  const usual = deepMerge(defaultsFor('usual'), saved || seed || {});
   const oldTheme = usual.themes?.sb; // older versions kept the SB look inside state.json
-  delete usual.themes;
-  // Older saved rosters lack (vice-)chairmanships: fill them in from the defaults by name.
-  for (const p of usual.speakerRoster || []) {
-    const def = DEFAULT_STATE.speakerRoster.find((d) => d.name === p.name);
-    if (!Array.isArray(p.committees)) p.committees = def?.committees ?? [];
-    if (!Array.isArray(p.viceCommittees)) p.viceCommittees = def?.viceCommittees ?? [];
-  }
+  dropOldKeys(usual);
   states.usual = usual;
 
   const savedSb = await readJson(STATE_FILES.sb);
   if (savedSb) {
-    states.sb = deepMerge(defaultsFor('sb'), ownPart(savedSb));
+    states.sb = dropOldKeys(deepMerge(defaultsFor('sb'), ownPart(savedSb)));
   } else {
     // First run with separate styles: start SB as a copy of what's set now, with the SB colors.
     states.sb = deepMerge(structuredClone(ownPart(usual)), {
       colors: oldTheme?.colors || SB_DEFAULTS.colors,
-      speakerLive: { visible: false, name: '', title: '' },
     });
+    if (seed) deepMerge(states.sb, (await staticSeed('config-sb.json')) || {});
     saveState('sb');
   }
-  if (oldTheme) saveState('usual'); // drop the old `themes` entry from state.json
+  if (oldTheme || seed) saveState('usual'); // drop the old `themes` entry from state.json
 }
 
 const saveTimers = {};
@@ -139,6 +142,7 @@ function saveState(style) {
 
 function deepMerge(target, src) {
   for (const [k, v] of Object.entries(src ?? {})) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
     if (v && typeof v === 'object' && !Array.isArray(v) && target[k] && typeof target[k] === 'object') {
       deepMerge(target[k], v);
     } else {
@@ -151,14 +155,13 @@ function deepMerge(target, src) {
 // Apply a change from the control panel to one style. Shared settings change for both.
 function applyPatch(style, patch) {
   style = toStyle(style);
-  const allowed = Object.entries(patch ?? {}).filter(([k]) => k in DEFAULT_STATE);
+  const allowed = Object.entries(patch ?? {}).filter(([k]) => Object.hasOwn(DEFAULT_STATE, k));
   const shared = Object.fromEntries(allowed.filter(([k]) => isShared(k)));
   const own = Object.fromEntries(allowed.filter(([k]) => !isShared(k)));
   const sharedChanged = Object.keys(shared).length > 0;
 
   if (sharedChanged) deepMerge(states.usual, shared);
   deepMerge(states[style], own);
-  if (own.speakerLive) scheduleSpeakerAutoHide(style);
 
   if (sharedChanged) saveState('usual');
   saveState(style);
@@ -166,22 +169,12 @@ function applyPatch(style, patch) {
 }
 
 function resetStyle(style) {
-  // Keep the shared settings (officials list, logo, corner badge); reset this style's own ones.
+  // Keep the shared settings (logo, corner badge); reset this style's own ones.
   const keep = pick(states.usual, SHARED_KEYS);
   states[style] = defaultsFor(style);
   if (style === 'usual') Object.assign(states.usual, keep);
   saveState(style);
   broadcastState(style);
-}
-
-// Auto-hide runs on the server so it still works if the control panel is closed.
-const speakerTimers = {};
-function scheduleSpeakerAutoHide(style) {
-  clearTimeout(speakerTimers[style]);
-  const secs = Number(states.usual.speakerAutoHide) || 0;
-  if (states[style].speakerLive?.visible && secs > 0) {
-    speakerTimers[style] = setTimeout(() => applyPatch(style, { speakerLive: { visible: false } }), secs * 1000);
-  }
 }
 
 // ---------- Facebook ----------
@@ -245,10 +238,50 @@ async function readBody(req, max = 5 * 1024 * 1024) {
 
 const LOGO_TYPES = { 'image/png': true, 'image/jpeg': true, 'image/webp': true, 'image/svg+xml': true };
 
+// OBS loads these without logging in. Everything else (panel, API) needs a login when CONTROL_PASSWORD is set.
+const PUBLIC_PATHS = new Set(['/overlay', '/overlay.html', '/overlay.js', '/overlay.css', '/logo', '/login', '/login.html', '/favicon.ico']);
+const isPublic = (p) => PUBLIC_PATHS.has(p) || p.startsWith('/assets/');
+
+function redirect(res, location, status = 302, headers = {}) {
+  res.writeHead(status, { location, 'cache-control': 'no-store', ...headers });
+  res.end();
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     const p = url.pathname;
+
+    // ---------- Login ----------
+    if (p === '/login' && req.method === 'GET') {
+      if (auth.isAuthed(req)) return redirect(res, safeNext(url.searchParams.get('next')));
+      const page = await fs.readFile(path.join(PUBLIC_DIR, 'login.html'));
+      res.writeHead(200, { 'content-type': MIME['.html'], 'cache-control': 'no-store' });
+      return res.end(page);
+    }
+    if (p === '/login' && req.method === 'POST') {
+      const form = new URLSearchParams((await readBody(req, 4096)).toString('utf8'));
+      const next = safeNext(form.get('next'));
+      if (!auth.enabled) return redirect(res, next, 303);
+      if (!auth.sameOrigin(req)) return sendJson(res, 403, { error: 'Cross-site request blocked' });
+      const back = (error) => redirect(res, `/login?error=${error}&next=${encodeURIComponent(next)}`, 303);
+      if (auth.tooManyTries(req)) return back('wait');
+      if (!auth.checkPassword(form.get('password') || '')) {
+        auth.recordFailure(req);
+        return back('wrong');
+      }
+      return redirect(res, next, 303, { 'set-cookie': auth.loginCookie(req) });
+    }
+    if (p === '/logout') return redirect(res, '/login', 303, { 'set-cookie': auth.logoutCookie(req) });
+
+    // ---------- Who may do what ----------
+    if (!isPublic(p) && !auth.isAuthed(req)) {
+      if (p.startsWith('/api/')) return sendJson(res, 401, { error: 'Log in first.', login: true });
+      return redirect(res, `/login?next=${encodeURIComponent(p === '/' ? '/control' : p + url.search)}`);
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD' && !auth.sameOrigin(req)) {
+      return sendJson(res, 403, { error: 'Cross-site request blocked' });
+    }
 
     const style = toStyle(url.searchParams.get('style'));
     if (p === '/api/state' && req.method === 'GET') return sendJson(res, 200, view(style));
@@ -266,6 +299,24 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/facebook/status' && req.method === 'GET') {
       return sendJson(res, 200, { configured: Boolean(process.env.FB_PAGE_ID && process.env.FB_PAGE_TOKEN) });
+    }
+    if (p === '/api/session' && req.method === 'GET') {
+      return sendJson(res, 200, { passwordOn: auth.enabled });
+    }
+    if (p === '/api/ai/status' && req.method === 'GET') {
+      return sendJson(res, 200, { configured: aiConfigured() });
+    }
+    if (p === '/api/ai/ticker' && req.method === 'POST') {
+      const body = JSON.parse((await readBody(req, 512 * 1024)).toString('utf8') || '{}');
+      const s = view(style);
+      const result = await rewriteTicker({
+        posts: body.posts,
+        current: Array.isArray(body.current) ? body.current : s.tickerItems,
+        liveLabel: s.liveLabel,
+        title: s.title,
+        timeZone: s.timeZone,
+      });
+      return sendJson(res, 200, result);
     }
     if (p === '/api/logo' && req.method === 'POST') {
       const type = (req.headers['content-type'] || '').split(';')[0];
@@ -318,11 +369,15 @@ function broadcastState(style) {
 wss.on('connection', (ws, req) => {
   // Clients get every style's settings; each overlay shows only its own (?style=…).
   const connStyle = toStyle(new URL(req.url, 'http://localhost').searchParams.get('style'));
+  // OBS overlays connect without a login and only receive. Changes need a logged-in panel on this site.
+  const canWrite = auth.canWrite(req);
   for (const st of STYLES) ws.send(stateMsg(st));
   ws.on('message', (raw) => {
     try {
       const msg = JSON.parse(raw);
-      if (msg.type === 'patch') applyPatch(msg.style || connStyle, msg.patch);
+      if (msg.type !== 'patch') return;
+      if (!canWrite) return ws.send(JSON.stringify({ type: 'error', error: 'Log in first.', login: true }));
+      applyPatch(msg.style || connStyle, msg.patch);
     } catch {
       /* ignore malformed */
     }
@@ -349,5 +404,7 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`  SB session overlay:                       http://localhost:${PORT}/overlay?theme=sb`);
   console.log(`  Control panel:                            http://localhost:${PORT}/control`);
   for (const ip of lan) console.log(`  Control from another device:              http://${ip}:${PORT}/control`);
+  console.log(`  Control panel password:                   ${auth.enabled ? 'on' : 'off (set CONTROL_PASSWORD to turn it on)'}`);
+  console.log(`  AI ticker rewrite (Claude Haiku):         ${aiConfigured() ? 'on' : 'off (set ANTHROPIC_API_KEY to turn it on)'}`);
   console.log('');
 });
