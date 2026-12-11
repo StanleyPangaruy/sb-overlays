@@ -104,7 +104,7 @@ Setup: create an API key at <https://console.anthropic.com> (API keys), and set 
 
 The full server (control panel, live updates, Facebook, AI) can run on the municipality's cPanel/WHM VPS. Done once, in this order:
 
-1. **DNS:** add an A record `overlay` → the VPS IP (WHM → DNS Zone Manager, or wherever `livelopez.gov.ph` DNS is managed).
+1. **DNS:** the domain's DNS is on Cloudflare. Cloudflare → livelopez.gov.ph → DNS → Add record: type **A**, name `overlay`, IPv4 = the VPS IP, proxy status **DNS only** (grey cloud), so AutoSSL can issue the certificate.
 2. **Node.js:** WHM → EasyApache 4 → Customize → install `ea-nodejs22` (or 20) and `ea-apache24-mod-passenger` → Provision. WHM → Feature Manager → turn on **Application Manager** for the account.
 3. **Subdomain:** cPanel → Domains → Create a New Domain → `overlay.livelopez.gov.ph`.
 4. **SSL:** cPanel → SSL/TLS Status → Run AutoSSL. The panel and OBS need `https://`.
@@ -113,14 +113,17 @@ The full server (control panel, live updates, Facebook, AI) can run on the munic
    - Domain `overlay.livelopez.gov.ph`, base path `/`, application path `sb-overlays`, environment **Production**.
    - Environment variables: `CONTROL_PASSWORD`, `SESSION_SECRET` (long random text), `ANTHROPIC_API_KEY`, `FB_PAGE_ID`, `FB_PAGE_TOKEN`.
    - Deploy, then **Ensure dependencies** (runs `npm install`).
-   - Startup file is `app.cjs` (Passenger loads apps with `require()`; `app.cjs` loads `server.js`).
-7. **One process, always on.** The settings live in the server's memory, so there must be exactly one copy running that never idles out. In WHM → Terminal, add an Apache include for the subdomain's vhost with:
+   - Startup file is `app.cjs` (Passenger loads apps with `require()`; `app.cjs` loads `server.js`). Application Manager has no field for it, so step 7 sets it.
+7. **One process, always on.** The settings live in the server's memory, so there must be exactly one copy running, and it must not be shut down when idle. Passenger gives a Node app one process that takes every connection, so it won't start a second copy on its own; `PassengerMinInstances 1` stops it from idling out. In WHM → Terminal (replace `CPUSER` with the cPanel account name):
    ```
-   PassengerMinInstances 1
-   PassengerMaxInstances 1
-   PassengerPoolIdleTime 0
+   for t in ssl std; do
+     d=/etc/apache2/conf.d/userdata/$t/2_4/CPUSER/overlay.livelopez.gov.ph
+     mkdir -p "$d"
+     printf 'PassengerStartupFile app.cjs\nPassengerMinInstances 1\n' > "$d/overlay.conf"
+   done
+   /scripts/rebuildhttpdconf && apachectl -t && /scripts/restartsrv_httpd
    ```
-   then rebuild the Apache config and restart Apache (`/scripts/rebuildhttpdconf && /scripts/restartsrv_httpd`).
+   `apachectl -t` checks the config first; if it prints an error, Apache is not restarted. In that case delete the two `overlay.conf` files and run `/scripts/rebuildhttpdconf` again, so a later restart doesn't pick up the broken config. Do **not** add `PassengerMaxInstances` (Passenger Enterprise only) or `PassengerPoolIdleTime` (server-wide only): Apache refuses both here.
    If Passenger gives trouble, run the app as a systemd service on a local port instead, with an Apache reverse proxy that passes WebSockets (`mod_proxy_wstunnel`).
 
 **First start** copies the title, ticker and colours from `static/config.json` and `config-sb.json`, so it begins with what the Vercel version shows.
