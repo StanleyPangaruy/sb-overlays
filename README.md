@@ -141,7 +141,7 @@ The script:
 1. checks the server: cPanel account, subdomain, certificate, Apache modules and Apache's current settings;
 2. uses Node.js 20.12+ if the server has it, otherwise installs Node.js 22 from AlmaLinux's own packages (no system upgrade);
 3. installs the overlays in `/opt/lgu-overlays`;
-4. asks for the **control panel password**, and optionally the Anthropic API key and the Facebook Page ID and token (nothing typed is shown; Enter skips the optional ones);
+4. asks for the **control panel password**, and optionally the Anthropic API key (nothing typed is shown; Enter skips the key);
 5. starts the `lgu-overlays` service on `127.0.0.1:8780` (the next free port if that one is taken);
 6. adds the Apache forwarding for this subdomain only, checks Apache's settings, and **removes it again without restarting Apache if Apache rejects it**;
 7. checks the overlay page, the control panel and the live connection on the server itself.

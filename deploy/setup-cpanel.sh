@@ -103,10 +103,8 @@ if [ ! -f "$ENV_FILE" ]; then
     break
   done
   echo
-  echo "Optional, press Enter to skip any of these (add them later in $ENV_FILE):"
+  echo "Optional, press Enter to skip (you can add it later in $ENV_FILE):"
   read -r -s -p "Anthropic API key, for the AI ticker rewrite (not shown): " AIKEY < /dev/tty || AIKEY=""; echo
-  read -r -p "Facebook Page ID: " FBID < /dev/tty || FBID=""
-  read -r -s -p "Facebook Page token (not shown): " FBTOKEN < /dev/tty || FBTOKEN=""; echo
   umask 077
   cat > "$ENV_FILE" <<EOF
 NODE_ENV=production
@@ -116,13 +114,11 @@ DATA_DIR=$DATA
 CONTROL_PASSWORD='$PASS1'
 SESSION_SECRET=$(openssl rand -hex 32)
 ANTHROPIC_API_KEY=$AIKEY
-FB_PAGE_ID=$FBID
-FB_PAGE_TOKEN=$FBTOKEN
 EOF
   umask 022
   chown "root:$NAME" "$ENV_FILE"
   chmod 640 "$ENV_FILE"
-  unset PASS1 PASS2 AIKEY FBTOKEN
+  unset PASS1 PASS2 AIKEY
 fi
 PORT="$(grep '^PORT=' "$ENV_FILE" | cut -d= -f2)"
 [ -n "$PORT" ] || fail "PORT is missing from $ENV_FILE."
