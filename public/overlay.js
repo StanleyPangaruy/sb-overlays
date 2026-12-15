@@ -161,6 +161,15 @@
   // ---------- Render ----------
   function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
 
+  // Long titles shrink (down to 28px) so they fit the red bar instead of being cut off.
+  function fitTitle() {
+    const el = $('title').parentElement;
+    el.style.fontSize = '';
+    let size = parseFloat(getComputedStyle(el).fontSize);
+    while (el.scrollWidth > el.clientWidth && size > 28) el.style.fontSize = --size + 'px';
+  }
+  document.fonts?.ready.then(() => state && fitTitle());
+
   function render(s) {
     const prevTz = state?.timeZone;
     // A ticker built while hidden measures 0px wide: rebuild it once it's shown.
@@ -188,6 +197,7 @@
     root.style.setProperty('--clock-w', s.showClock ? '232px' : '0px');
     if (!clockFmt || prevTz !== s.timeZone) buildClockFmt(s.timeZone);
     tickClock();
+    fitTitle();
 
     const social = s.social || {};
     let anySocial = false;
