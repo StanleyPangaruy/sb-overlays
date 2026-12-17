@@ -29,14 +29,16 @@ body.preview-bg {
   background: #2b2f36 repeating-conic-gradient(#3a3f47 0 25%, #2b2f36 0 50%) 0 0 / 40px 40px;
 }
 
-/* Fixed 1920x1080 canvas, centred and scaled to fit the window (scale 1 in OBS at 1920x1080). */
+/* Fixed 1920x1080 canvas, scaled to fit the window and centred (scale 1 in OBS at 1920x1080).
+   overlay.js sets --fit and the offsets from the size actually shown, so 720p sources fit too. */
 #stage {
-  position: absolute;
-  left: 50%;
-  top: 50%;
+  position: fixed;
+  left: 0;
+  top: 0;
   width: 1920px;
   height: 1080px;
-  transform: translate(-50%, -50%) scale(var(--fit, 1));
+  transform-origin: 0 0;
+  transform: translate(var(--fit-x, 0px), var(--fit-y, 0px)) scale(var(--fit, 1));
 }
 
 .lt { position: absolute; left: 0; right: 0; bottom: 0; height: 200px; }

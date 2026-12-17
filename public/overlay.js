@@ -10,12 +10,22 @@
 
   const root = document.documentElement;
 
-  // Scale the fixed 1920x1080 canvas to fit whatever window it's shown in.
+  // Scale the fixed 1920x1080 canvas to fit whatever window it's shown in (1080p, 720p, ...),
+  // centred. Uses the visible area, which some built-in browsers (e.g. on streaming boxes)
+  // report differently from innerWidth/innerHeight.
   function fitStage() {
-    root.style.setProperty('--fit', Math.min(innerWidth / 1920, innerHeight / 1080) || 1);
+    const vv = window.visualViewport;
+    const w = (vv && vv.width) || innerWidth || document.documentElement.clientWidth;
+    const h = (vv && vv.height) || innerHeight || document.documentElement.clientHeight;
+    const fit = w && h ? Math.min(w / 1920, h / 1080) : 1;
+    root.style.setProperty('--fit', fit);
+    root.style.setProperty('--fit-x', (w ? (w - 1920 * fit) / 2 : 0) + 'px');
+    root.style.setProperty('--fit-y', (h ? (h - 1080 * fit) / 2 : 0) + 'px');
   }
   fitStage();
   addEventListener('resize', fitStage);
+  addEventListener('load', fitStage);
+  window.visualViewport?.addEventListener('resize', fitStage);
   const lt = $('lt');
   let state = null;
 
